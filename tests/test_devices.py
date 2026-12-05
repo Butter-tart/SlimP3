@@ -1,8 +1,8 @@
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from slimp3.devices import Controller
+from slimp3.devices import Controller, Display
 
 
 class ControllerTests(unittest.TestCase):
@@ -62,6 +62,29 @@ class ControllerTests(unittest.TestCase):
             self.assertEqual(self.poll_events([self.event(e.EV_KEY, e.BTN_START, 1)]), [])
             clock.return_value = 18
             self.assertEqual(self.poll_events([]), ["shutdown"])
+
+
+class DisplayTests(unittest.TestCase):
+    def test_update_indicator_appears_and_clears(self):
+        display = Display.__new__(Display)
+        display.Image = Mock()
+        display.ImageDraw = Mock()
+        draw = display.ImageDraw.Draw.return_value
+        draw.textbbox.return_value = (0, 0, 20, 10)
+        display.epd = Mock(height=250, width=122)
+        display.font = Mock()
+        display.bold = Mock()
+        display.last = None
+        data = {
+            "state": "play", "title": "Song", "artist": "Artist", "album": "Album",
+            "volume": "25", "shuffle": False, "repeat": False, "update_available": True,
+        }
+        display.draw(data)
+        self.assertIn("UPDATE", [call.args[1] for call in draw.text.call_args_list])
+        draw.text.reset_mock()
+        data["update_available"] = False
+        display.draw(data)
+        self.assertNotIn("UPDATE", [call.args[1] for call in draw.text.call_args_list])
 
 
 if __name__ == "__main__":

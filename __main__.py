@@ -10,6 +10,7 @@ import time
 from .devices import ConsoleDisplay, Controller, Display
 from .mpd import MPDClient, MPDError, fields
 from .player import initialize_volume, perform, snapshot, sync_library
+from .updates import UpdateChecker
 
 LOG = logging.getLogger("slimp3")
 
@@ -42,6 +43,8 @@ def run():
     address = os.environ.get("SLIMP3_HEADPHONES", "").strip()
     if address:
         threading.Thread(target=reconnect_audio, args=(address,), daemon=True).start()
+    updates = UpdateChecker()
+    threading.Thread(target=updates.run, daemon=True, name="update-check").start()
     client = MPDClient()
     connected = False
     scan_pending = False
@@ -73,7 +76,9 @@ def run():
                         perform(client, action)
                     last_snapshot = 0
                 if now - last_snapshot >= 2:
-                    display.draw(snapshot(client))
+                    data = snapshot(client)
+                    data["update_available"] = updates.available()
+                    display.draw(data)
                     last_snapshot = now
                 time.sleep(0.2)
             except (OSError, ConnectionError, MPDError, ValueError, subprocess.SubprocessError) as exc:

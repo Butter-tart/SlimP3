@@ -10,21 +10,23 @@ A pocket-sized, offline music player for a Raspberry Pi Zero 2 WH, Waveshare 2.1
 - Controller reconnect and optional headphone reconnect. Pairing is a one-time manual step.
 - Password-protected Windows/Android network share, with no cloud or account.
 - Optional deliberate shutdown shortcut; see below before enabling.
+- Background Git update checks: the screen shows `UPDATE` when the tracked branch has newer commits; nothing is installed automatically.
 
 ## Hardware and first boot
 
 1. Mount the Waveshare **2.13-inch V4** HAT on the Pi's 40-pin header, taking care to align pin 1. This project uses Waveshare's V4 driver and the HAT's standard SPI wiring, not other 2.13-inch variants.
 2. Flash **Raspberry Pi OS Lite Bookworm** using Raspberry Pi Imager. Set a username and password, enable SSH, and configure your home Wi-Fi in the Imager. Start the Pi from a reliable 5 V USB power bank connected to the Pi's power input. Do not disconnect power while it is running.
-3. Copy the project to the Pi from **Windows PowerShell**. Replace the path with the folder containing this README, and replace `YOUR_USER` and `PI_ADDRESS` with the username and hostname or IP you configured in Raspberry Pi Imager:
+3. Connect to the Pi from **Windows PowerShell**, replacing `YOUR_USER` and `PI_ADDRESS` with the username and hostname or IP you configured in Raspberry Pi Imager:
 
    ```powershell
-   scp -r "C:\path\to\SlimP3" YOUR_USER@PI_ADDRESS:~/
    ssh YOUR_USER@PI_ADDRESS
    ```
 
-4. On the Pi, run the installer:
+4. On the Pi, clone the repository and run the installer:
 
    ```sh
+   sudo apt update && sudo apt install -y git
+   git clone https://github.com/Butter-tart/SlimP3.git ~/SlimP3
    cd ~/SlimP3
    bash install.sh
    ```
@@ -32,7 +34,7 @@ A pocket-sized, offline music player for a Raspberry Pi Zero 2 WH, Waveshare 2.1
 5. Follow the prompts to pair the controller and headphones and optionally set up the music share. The Bluetooth step opens `bluetoothctl` and shows the commands to enter. You'll need each device's pairing mode and Bluetooth address. The share step asks you to choose a Samba password.
 6. When the installer finishes, run `sudo reboot`. After reboot, turn on your headphones and controller.
 
-The installer installs the OS packages, enables SPI and the required groups, downloads Waveshare's driver, and enables per-user audio and SlimP3 services with lingering. It writes named systemd units under your user account and preserves existing SlimP3 configuration files. Use a project/home path without spaces. Keep the project directory in place because the service runs from it.
+The installer installs the required OS packages without automatically installing extra recommended packages, enables SPI and the required groups, downloads Waveshare's driver, and enables per-user audio and SlimP3 services with lingering. Even without recommendations, MPD and Bluetooth audio have many required dependencies, so the first installation may take time. It writes named systemd units under your user account, links the checkout at `~/.local/share/slimp3/python/slimp3`, and preserves existing SlimP3 configuration files. Use a project/home path without spaces. Keep the project directory in place because the service runs from it.
 
 You can skip either guided step and run `bash ~/SlimP3/setup.sh` later. An existing share named `SlimP3` is never overwritten; inspect it with `sudo testparm -s --section-name=SlimP3`. The guided share setup changes Samba's configuration and starts its service; it is intended for a trusted home network. Controller shutdown remains an optional manual step below. If the installer is run without an interactive terminal, guided setup is skipped.
 
@@ -88,8 +90,26 @@ The player watches `~/Music/SlimP3` via periodic MPD scans. Folders are fine; MP
 
 Choose Wi-Fi music sharing during the guided setup, or run `bash ~/SlimP3/setup.sh` to enable it later. On Windows, open `\\PI_ADDRESS\SlimP3` in File Explorer, replacing `PI_ADDRESS` with the Pi's hostname or IP address. On Android, use a file manager with SMB support and connect to the same host and share. Sign in with the Pi username and the Samba password chosen during setup. If hostname discovery fails, find the Pi's address with `hostname -I` and use the IP instead. Do not expose Samba to the internet or use this share on an untrusted network.
 
+## Updates
+
+SlimP3 checks its Git checkout's tracked remote branch at startup and every six hours after a successful check. If offline or a check fails, it retries in ten minutes; playback continues. A successful check fetches Git objects when the branch differs, but does not change your files or install updates. The screen displays `UPDATE` when the tracked branch contains commits not in your checkout; the service log also reports the result. If the check fails, the last successful indicator is retained until the next successful check.
+
+An internet connection and a full Git clone with a configured upstream branch are required. A copied folder, shallow clone, detached HEAD, missing upstream, inaccessible remote or private repository requiring interactive credentials cannot be checked; inspect `journalctl --user -u slimp3` for details.
+
+To update, connect over SSH, check for local changes, and use a fast-forward-only pull:
+
+```sh
+cd ~/SlimP3
+git status
+git pull --ff-only
+systemctl --user restart slimp3
+```
+
+Resolve or back up local changes first. If the pull reports diverged branches, inspect the history rather than forcing it. Read the updated documentation for any additional installation steps; restarting interrupts playback. If upgrading an older install that ran `python3 -m slimp3` from the checkout directory, rerun `bash install.sh` once after pulling to fix the service's Python package path.
+
 ## Troubleshooting
 
+- **SSH disconnects during installation:** reconnect and check whether the installer or `apt` is still running before starting it again. Don't run two package installations at once or remove package-manager lock files. A disconnect can also indicate unreliable Wi-Fi or power; skipping recommendations does not repair the connection. If package installation reports an interrupted `dpkg`, follow its recovery instructions once no package process is running.
 - **No sound:** check the headphone is connected in `bluetoothctl`, check `wpctl status`, choose the correct sink and try `mpc -h 127.0.0.1 -p 16600 status`. The system MPD service, if present, is separate from SlimP3's MPD on port 16600.
 - **Display issue:** verify the exact V4 model, HAT orientation, SPI and `gpio`/`spi` groups. For audio-only troubleshooting, set `SLIMP3_DISPLAY=console` in the env file and restart the player. The e-paper retains its last image when power is removed.
 - **Controller issue:** check pairing/trust, D-input mode, the Linux event mapping and `input` group. `journalctl --user -u slimp3` shows discovery and errors.
@@ -98,4 +118,4 @@ Choose Wi-Fi music sharing during the guided setup, or run `bash ~/SlimP3/setup.
 
 ## Development
 
-Run the hardware-independent tests with `python -m unittest discover -s tests -v` and `bash tests/test_setup.sh`. The setup tests mock system commands and do not change Samba or Bluetooth. Real installation, Bluetooth, e-paper, controller mappings, power usage, and Samba transfers require testing on the target Pi.
+Run the hardware-independent Python tests from the checkout's parent directory with `python -m unittest discover -s slimp3/tests -v` (the checkout directory must be named `slimp3` for imports), and run `bash tests/test_setup.sh` and `bash tests/test_install.sh` from the checkout. The shell tests mock system commands and do not change Samba or Bluetooth. Real installation, Bluetooth, e-paper, controller mappings, power usage, and Samba transfers require testing on the target Pi.

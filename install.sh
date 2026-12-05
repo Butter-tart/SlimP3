@@ -17,11 +17,25 @@ esac
 CONFIG="$HOME/.config/slimp3"
 DATA="$HOME/.local/share/slimp3"
 UNITS="$HOME/.config/systemd/user"
-mkdir -p "$CONFIG" "$DATA" "$UNITS" "$HOME/Music/SlimP3" "$DATA/playlists"
+PACKAGE="$DATA/python/slimp3"
+mkdir -p "$CONFIG" "$DATA" "$UNITS" "$HOME/Music/SlimP3" "$DATA/playlists" "$DATA/python"
+
+# The checkout can have any name, but Python must import it as "slimp3".
+if [ -L "$PACKAGE" ]; then
+    if [ "$(readlink -f "$PACKAGE")" != "$PROJECT" ]; then
+        echo "$PACKAGE already points to a different project; inspect it before installing." >&2
+        exit 1
+    fi
+elif [ -e "$PACKAGE" ]; then
+    echo "$PACKAGE already exists; inspect it before installing." >&2
+    exit 1
+else
+    ln -s "$PROJECT" "$PACKAGE"
+fi
 
 echo "Installing Raspberry Pi OS packages (sudo password may be required)..."
 sudo apt-get update
-sudo apt-get install -y mpd mpc python3-evdev python3-pil python3-spidev \
+sudo apt-get install -y --no-install-recommends mpd mpc python3-evdev python3-pil python3-spidev \
     python3-gpiozero python3-rpi.gpio fonts-dejavu-core git bluez \
     pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth samba
 sudo usermod -a -G input,gpio,spi "$USER"
@@ -88,7 +102,7 @@ After=slimp3-mpd.service bluetooth.service
 Wants=slimp3-mpd.service
 
 [Service]
-WorkingDirectory=$PROJECT
+WorkingDirectory=$DATA/python
 Environment=PYTHONPATH=$DRIVER
 EnvironmentFile=$CONFIG/env
 ExecStart=/usr/bin/python3 -m slimp3

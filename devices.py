@@ -115,6 +115,8 @@ class Display:
 
         draw.rectangle((0, 0, 249, 21), fill=0)
         draw.text((6, 2), "SlimP3", font=self.font, fill=255)
+        if data.get("update_available"):
+            draw.text((80, 2), "UPDATE", font=self.font, fill=255)
         draw.text((150, 2), data["state"].upper(), font=self.font, fill=255)
         draw.text((6, 29), fit(data["title"], self.bold, 238), font=self.bold, fill=0)
         draw.text((6, 52), fit(data["artist"], self.font, 238), font=self.font, fill=0)
