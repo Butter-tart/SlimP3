@@ -1,0 +1,101 @@
+# SlimP3
+
+A pocket-sized, offline music player for a Raspberry Pi Zero 2 WH, Waveshare 2.13-inch **V4** e-paper display, Bluetooth headphones, and an 8BitDo Zero 2. Music lives on the microSD card; Wi-Fi is only needed to add songs or administer the device.
+
+## Features
+
+- Resumable MPD playback, software volume, shuffle and repeat. The first launch sets MPD volume to 25%; later launches retain the saved volume.
+- Automatic library scan every 90 seconds; newly discovered songs are added to the existing queue without interrupting playback. An empty queue starts when music first appears.
+- Track, artist, album and playback state on e-paper. The screen only refreshes when visible information changes.
+- Controller reconnect and optional headphone reconnect. Pairing is a one-time manual step.
+- Password-protected Windows/Android network share, with no cloud or account.
+- Optional deliberate shutdown shortcut; see below before enabling.
+
+## Hardware and first boot
+
+1. Mount the Waveshare **2.13-inch V4** HAT on the Pi's 40-pin header, taking care to align pin 1. This project uses Waveshare's V4 driver and the HAT's standard SPI wiring, not other 2.13-inch variants.
+2. Flash **Raspberry Pi OS Lite Bookworm** using Raspberry Pi Imager. Set a username and password, enable SSH, and configure your home Wi-Fi in the Imager. Start the Pi from a reliable 5 V USB power bank connected to the Pi's power input. Do not disconnect power while it is running.
+3. Copy the project to the Pi from **Windows PowerShell**. Replace the path with the folder containing this README, and replace `YOUR_USER` and `PI_ADDRESS` with the username and hostname or IP you configured in Raspberry Pi Imager:
+
+   ```powershell
+   scp -r "C:\path\to\SlimP3" YOUR_USER@PI_ADDRESS:~/
+   ssh YOUR_USER@PI_ADDRESS
+   ```
+
+4. On the Pi, run the installer:
+
+   ```sh
+   cd ~/SlimP3
+   bash install.sh
+   ```
+
+5. Follow the prompts to pair the controller and headphones and optionally set up the music share. The Bluetooth step opens `bluetoothctl` and shows the commands to enter. You'll need each device's pairing mode and Bluetooth address. The share step asks you to choose a Samba password.
+6. When the installer finishes, run `sudo reboot`. After reboot, turn on your headphones and controller.
+
+The installer installs the OS packages, enables SPI and the required groups, downloads Waveshare's driver, and enables per-user audio and SlimP3 services with lingering. It writes named systemd units under your user account and preserves existing SlimP3 configuration files. Use a project/home path without spaces. Keep the project directory in place because the service runs from it.
+
+You can skip either guided step and run `bash ~/SlimP3/setup.sh` later. An existing share named `SlimP3` is never overwritten; inspect it with `sudo testparm -s --section-name=SlimP3`. The guided share setup changes Samba's configuration and starts its service; it is intended for a trusted home network. Controller shutdown remains an optional manual step below. If the installer is run without an interactive terminal, guided setup is skipped.
+
+After reboot, check `systemctl --user status slimp3 slimp3-mpd pipewire-pulse wireplumber` and `journalctl --user -u slimp3 -f`. The first display refresh and controller access require working SPI and the new group memberships. MPD restores an interrupted session paused; press play to resume it. Display and audio have not been tested on every Pi OS release; Bookworm is the intended starting point.
+
+## Pair Bluetooth
+
+Pair the headphones and controller separately with `bluetoothctl`. Put each in pairing mode according to its manual. For the controller, use **D-input gamepad mode**, not keyboard mode. In `bluetoothctl`:
+
+```text
+power on
+agent on
+default-agent
+scan on
+# Wait for your device and note its address; then:
+scan off
+pair AA:BB:CC:DD:EE:FF
+trust AA:BB:CC:DD:EE:FF
+connect AA:BB:CC:DD:EE:FF
+exit
+```
+
+Repeat with the other device's address. Replace the example address with the actual one. The controller typically reconnects when switched on after it is trusted; the exact button layout and reconnection behavior depend on its firmware and mode.
+
+The guided setup saves your paired and trusted headphones' address for reconnection. If you skip it, run `bash ~/SlimP3/setup.sh` later, or edit `~/.config/slimp3/env` and set `SLIMP3_HEADPHONES=AA:BB:CC:DD:EE:FF` to **your headphones'** address. Restart with `systemctl --user restart slimp3` after changes. SlimP3 tries to reconnect them every 30 seconds; they must be powered on and available. PipeWire/WirePlumber select the Bluetooth audio output. If sound comes from the wrong output or nowhere, inspect `wpctl status`, then use `wpctl set-default ID` with the headphone **sink** ID. Test playback at a low volume: MPD's volume and the headphones' own volume may be separate. Pair and test both devices together before building the enclosure. Playback is not automatically paused when the headphones disconnect, so pause it yourself if needed.
+
+## Controls
+
+| Input in D-input mode | Action |
+| --- | --- |
+| South face button | Play / pause |
+| D-pad left / right | Previous / next |
+| D-pad up / down | Volume - / + (5%) |
+| Left shoulder | Toggle shuffle |
+| Right shoulder | Toggle repeat |
+| Start + Select, held 3 seconds | Safe shutdown, **only after optional authorization below** |
+
+Button names on the controller may differ from Linux's button labels. This maps Linux `BTN_SOUTH`, `BTN_TL`, `BTN_TR`, `BTN_START`, `BTN_SELECT`, and either D-pad buttons or `ABS_HAT0X/Y`. It intentionally ignores keyboard mode and other controllers. If detection fails, run `sudo evtest` (install `evtest` if necessary) to check the device name and events; change `SLIMP3_CONTROLLER` in the env file if the name does not contain `8BitDo`. Check that the selected name uniquely identifies the controller.
+
+### Optional controller shutdown
+
+SlimP3 calls `sudo -n /usr/bin/systemctl poweroff` on the long press. It **will not work** unless you authorize that exact command for your Pi user. This grants that user the ability to power off the entire Pi without a password. If that is acceptable, run `sudo visudo -f /etc/sudoers.d/slimp3-power` and add the following line, replacing `YOUR_USERNAME` with your actual Linux username:
+
+```text
+YOUR_USERNAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff
+```
+
+Save and exit; `visudo` checks the syntax. Otherwise use `sudo systemctl poweroff` over SSH. Wait until the Pi has shut down before unplugging it. A common power bank has no way to detect a completed shutdown, so it may stay on.
+
+## Add songs from Windows or Android
+
+The player watches `~/Music/SlimP3` via periodic MPD scans. Folders are fine; MP3 and other formats supported by your MPD build can be used. Copy complete files before expecting them to appear. Avoid copying over an actively playing file. Newly added tracks are appended to the queue after the next scan (allow up to 90 seconds plus scan time). Deleting files is reflected after the next scan; MPD manages missing queue entries. File transfers and playback are local; no internet is required after setup.
+
+Choose Wi-Fi music sharing during the guided setup, or run `bash ~/SlimP3/setup.sh` to enable it later. On Windows, open `\\PI_ADDRESS\SlimP3` in File Explorer, replacing `PI_ADDRESS` with the Pi's hostname or IP address. On Android, use a file manager with SMB support and connect to the same host and share. Sign in with the Pi username and the Samba password chosen during setup. If hostname discovery fails, find the Pi's address with `hostname -I` and use the IP instead. Do not expose Samba to the internet or use this share on an untrusted network.
+
+## Troubleshooting
+
+- **No sound:** check the headphone is connected in `bluetoothctl`, check `wpctl status`, choose the correct sink and try `mpc -h 127.0.0.1 -p 16600 status`. The system MPD service, if present, is separate from SlimP3's MPD on port 16600.
+- **Display issue:** verify the exact V4 model, HAT orientation, SPI and `gpio`/`spi` groups. For audio-only troubleshooting, set `SLIMP3_DISPLAY=console` in the env file and restart the player. The e-paper retains its last image when power is removed.
+- **Controller issue:** check pairing/trust, D-input mode, the Linux event mapping and `input` group. `journalctl --user -u slimp3` shows discovery and errors.
+- **Songs missing:** ensure the share points to the same music directory as `~/.config/slimp3/mpd.conf`. Check logs and allow the scan to finish. For a manual scan, run `mpc -h 127.0.0.1 -p 16600 update`; SlimP3 will pick up files on its next scheduled scan.
+- **Services:** `systemctl --user restart slimp3-mpd slimp3` restarts playback services; check `journalctl --user -u slimp3-mpd -u slimp3 -e` for failures.
+
+## Development
+
+Run the hardware-independent tests with `python -m unittest discover -s tests -v` and `bash tests/test_setup.sh`. The setup tests mock system commands and do not change Samba or Bluetooth. Real installation, Bluetooth, e-paper, controller mappings, power usage, and Samba transfers require testing on the target Pi.

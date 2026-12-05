@@ -1,0 +1,68 @@
+import types
+import unittest
+from unittest.mock import patch
+
+from slimp3.devices import Controller
+
+
+class ControllerTests(unittest.TestCase):
+    def setUp(self):
+        codes = types.SimpleNamespace(
+            EV_KEY=1, EV_ABS=3, BTN_SOUTH=304, BTN_TL=310, BTN_TR=311,
+            BTN_SELECT=314, BTN_START=315, BTN_DPAD_UP=544,
+            BTN_DPAD_DOWN=545, BTN_DPAD_LEFT=546, BTN_DPAD_RIGHT=547,
+            ABS_HAT0X=16, ABS_HAT0Y=17,
+        )
+        self.controller = Controller.__new__(Controller)
+        self.controller.evdev = types.SimpleNamespace(ecodes=codes)
+        self.controller.name = "8bitdo"
+        self.controller.last_search = 0
+        self.controller.axes = {}
+        self.controller.keys = set()
+        self.controller.shutdown_since = None
+        self.controller.shutdown_sent = False
+        self.device = types.SimpleNamespace(fd=1, read=lambda: [])
+        self.controller.device = self.device
+
+    def event(self, event_type, code, value):
+        return types.SimpleNamespace(type=event_type, code=code, value=value)
+
+    def poll_events(self, events):
+        self.device.read = lambda: events
+        with patch("slimp3.devices.select.select", return_value=([1], [], [])):
+            return self.controller.poll()
+
+    def test_hat_and_buttons_ignore_repeats(self):
+        e = self.controller.evdev.ecodes
+        events = [
+            self.event(e.EV_ABS, e.ABS_HAT0X, 1),
+            self.event(e.EV_ABS, e.ABS_HAT0X, 1),
+            self.event(e.EV_KEY, e.BTN_SOUTH, 1),
+            self.event(e.EV_KEY, e.BTN_SOUTH, 2),
+            self.event(e.EV_ABS, e.ABS_HAT0Y, -1),
+        ]
+        self.assertEqual(self.poll_events(events), ["next", "play_pause", "volume_up"])
+
+    def test_shutdown_requires_both_buttons_held_and_only_fires_once(self):
+        e = self.controller.evdev.ecodes
+        with patch("slimp3.devices.time.monotonic") as clock:
+            clock.return_value = 10
+            self.assertEqual(self.poll_events([
+                self.event(e.EV_KEY, e.BTN_START, 1),
+                self.event(e.EV_KEY, e.BTN_SELECT, 1),
+            ]), [])
+            clock.return_value = 12.9
+            self.assertEqual(self.poll_events([]), [])
+            clock.return_value = 13
+            self.assertEqual(self.poll_events([]), ["shutdown"])
+            clock.return_value = 14
+            self.assertEqual(self.poll_events([]), [])
+            self.assertEqual(self.poll_events([self.event(e.EV_KEY, e.BTN_START, 0)]), [])
+            clock.return_value = 15
+            self.assertEqual(self.poll_events([self.event(e.EV_KEY, e.BTN_START, 1)]), [])
+            clock.return_value = 18
+            self.assertEqual(self.poll_events([]), ["shutdown"])
+
+
+if __name__ == "__main__":
+    unittest.main()
