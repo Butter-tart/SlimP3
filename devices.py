@@ -15,9 +15,11 @@ class Controller:
         self.device = None
         self.last_search = 0
         self.axes = {}
+        self.axis_ranges = {}
         self.keys = set()
         self.shutdown_since = None
         self.shutdown_sent = False
+        self.select_chord = False
 
     def find(self):
         if self.device or time.monotonic() - self.last_search < 5:
@@ -29,6 +31,7 @@ class Controller:
                 if self.name in device.name.casefold():
                     self.device = device
                     self.axes.clear()
+                    self.axis_ranges.clear()
                     self.keys.clear()
                     LOG.info("Controller connected: %s (%s)", device.name, path)
                     return
@@ -48,8 +51,11 @@ class Controller:
                     if event.type == e.EV_KEY:
                         if event.value == 1:
                             self.keys.add(event.code)
+                            if e.BTN_START in self.keys and e.BTN_SELECT in self.keys:
+                                self.select_chord = True
                             buttons = {
                                 e.BTN_SOUTH: "play_pause",
+                                e.BTN_EAST: "back",
                                 e.BTN_TL: "shuffle",
                                 e.BTN_TR: "repeat",
                                 e.BTN_DPAD_LEFT: "previous",
@@ -60,15 +66,30 @@ class Controller:
                             if event.code in buttons:
                                 actions.append(buttons[event.code])
                         elif event.value == 0:
+                            if event.code == e.BTN_SELECT and event.code in self.keys:
+                                if not self.select_chord:
+                                    actions.append("menu")
+                                self.select_chord = False
                             self.keys.discard(event.code)
-                    elif event.type == e.EV_ABS and event.code in (e.ABS_HAT0X, e.ABS_HAT0Y):
+                    elif event.type == e.EV_ABS and event.code in (e.ABS_HAT0X, e.ABS_HAT0Y, e.ABS_X, e.ABS_Y):
+                        value = event.value
+                        if event.code in (e.ABS_X, e.ABS_Y):
+                            if event.code not in self.axis_ranges:
+                                info = self.device.absinfo(event.code)
+                                self.axis_ranges[event.code] = (info.min, info.max)
+                            minimum, maximum = self.axis_ranges[event.code]
+                            center = (minimum + maximum) / 2
+                            threshold = (maximum - minimum) * 0.3
+                            value = -1 if event.value < center - threshold else 1 if event.value > center + threshold else 0
                         previous = self.axes.get(event.code, 0)
-                        self.axes[event.code] = event.value
-                        if event.value and event.value != previous:
-                            if event.code == e.ABS_HAT0X:
-                                actions.append("previous" if event.value < 0 else "next")
+                        self.axes[event.code] = value
+                        if value and value != previous:
+                            if event.code in (e.ABS_HAT0X, e.ABS_X):
+                                action = "previous" if value < 0 else "next"
                             else:
-                                actions.append("volume_up" if event.value < 0 else "volume_down")
+                                action = "volume_up" if value < 0 else "volume_down"
+                            if action not in actions:
+                                actions.append(action)
             if e.BTN_START in self.keys and e.BTN_SELECT in self.keys:
                 if self.shutdown_since is None:
                     self.shutdown_since = time.monotonic()
@@ -78,6 +99,7 @@ class Controller:
             else:
                 self.shutdown_since = None
                 self.shutdown_sent = False
+                self.select_chord = False
         except OSError as exc:
             LOG.warning("Controller disconnected: %s", exc)
             self.device.close()
@@ -114,6 +136,29 @@ class Display:
             return text + "..."
 
         draw.rectangle((0, 0, 249, 21), fill=0)
+        if data.get("screen", "music") != "music":
+            draw.text((6, 2), fit(data["title"], self.font, 238), font=self.font, fill=255)
+            if data["screen"] == "list":
+                selected = data["selected"]
+                start = (selected // 4) * 4
+                for index, item in enumerate(data["items"][start:start + 4], start):
+                    prefix = "> " if index == selected else "  "
+                    draw.text((6, 26 + (index - start) * 18), fit(prefix + item, self.font, 238),
+                              font=self.font, fill=0)
+                draw.text((6, 103), "Up/Down  A: select  B: back", font=self.font, fill=0)
+            elif data["screen"] == "audiobook":
+                draw.text((6, 29), fit(data["author"], self.font, 238), font=self.font, fill=0)
+                draw.line((0, 45, 249, 45), fill=0)
+                draw.text((6, 50), fit(data["state"], self.font, 238), font=self.font, fill=0)
+                draw.text((6, 70), fit("Duration: " + data["duration"], self.font, 238), font=self.font, fill=0)
+                draw.text((6, 103), "A: play/pause  ◄►: skip  ▲▼: volume  B: back", font=self.font, fill=0)
+            else:
+                for index, line in enumerate(data["lines"][:3]):
+                    draw.text((6, 30 + index * 21), fit(line, self.font, 238), font=self.font, fill=0)
+                draw.text((6, 103), "B: apps", font=self.font, fill=0)
+            self.epd.display(self.epd.getbuffer(image))
+            self.last = data.copy()
+            return
         draw.text((6, 2), "SlimP3", font=self.font, fill=255)
         if data.get("update_available"):
             draw.text((80, 2), "UPDATE", font=self.font, fill=255)

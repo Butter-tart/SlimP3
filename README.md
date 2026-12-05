@@ -11,6 +11,7 @@ A pocket-sized, offline music player for a Raspberry Pi Zero 2 WH, Waveshare 2.1
 - Password-protected Windows/Android network share, with no cloud or account.
 - Optional deliberate shutdown shortcut; see below before enabling.
 - Background Git update checks: the screen shows `UPDATE` when the tracked branch has newer commits; nothing is installed automatically.
+- On-device apps: Music, Clock, System Status, Bluetooth Status, and Settings. Music continues playing while another app is open.
 
 ## Hardware and first boot
 
@@ -61,7 +62,19 @@ Repeat with the other device's address. Replace the example address with the act
 
 The guided setup saves your paired and trusted headphones' address for reconnection. If you skip it, run `bash ~/SlimP3/setup.sh` later, or edit `~/.config/slimp3/env` and set `SLIMP3_HEADPHONES=AA:BB:CC:DD:EE:FF` to **your headphones'** address. Restart with `systemctl --user restart slimp3` after changes. SlimP3 tries to reconnect them every 30 seconds; they must be powered on and available. PipeWire/WirePlumber select the Bluetooth audio output. If sound comes from the wrong output or nowhere, inspect `wpctl status`, then use `wpctl set-default ID` with the headphone **sink** ID. Test playback at a low volume: MPD's volume and the headphones' own volume may be separate. Pair and test both devices together before building the enclosure. Playback is not automatically paused when the headphones disconnect, so pause it yourself if needed.
 
-## Controls
+## Apps and controls
+
+Press and release **Select** to open the app menu. Use the D-pad up/down to move, the south face button to open an app, and the east face button to return to the menu (or from the menu to Music). Choose **Music** to return to the player. Button positions depend on the controller mode; check the Linux event mapping if they differ.
+
+- **Music:** normal playback controls below.
+- **Clock:** local Pi time and date, refreshed when the minute changes. Set the Pi's timezone with `sudo raspi-config`; offline clock accuracy depends on the system clock.
+- **System Status:** uptime, CPU temperature and free space in the Pi user's home filesystem, sampled about every 30 seconds. This is not a battery gauge.
+- **Bluetooth Status:** whether SlimP3 sees the controller and the configured headphones. Headphone status is sampled about every 30 seconds; configure the address as described above.
+- **Settings:** toggle shuffle or repeat, or select volume down/up. These are MPD playback settings; a running MPD service is required.
+
+The menu is available even if MPD is disconnected, but playback and the settings actions require MPD. Music continues in the background when switching apps. E-paper refreshes only when visible information changes.
+
+### Music controls
 
 | Input in D-input mode | Action |
 | --- | --- |
@@ -70,9 +83,11 @@ The guided setup saves your paired and trusted headphones' address for reconnect
 | D-pad up / down | Volume - / + (5%) |
 | Left shoulder | Toggle shuffle |
 | Right shoulder | Toggle repeat |
+| Select, released | Open app menu |
+| East face button | Back to menu from another app |
 | Start + Select, held 3 seconds | Safe shutdown, **only after optional authorization below** |
 
-Button names on the controller may differ from Linux's button labels. This maps Linux `BTN_SOUTH`, `BTN_TL`, `BTN_TR`, `BTN_START`, `BTN_SELECT`, and either D-pad buttons or `ABS_HAT0X/Y`. It intentionally ignores keyboard mode and other controllers. If detection fails, run `sudo evtest` (install `evtest` if necessary) to check the device name and events; change `SLIMP3_CONTROLLER` in the env file if the name does not contain `8BitDo`. Check that the selected name uniquely identifies the controller.
+Button names on the controller may differ from Linux's button labels. This maps Linux `BTN_SOUTH`, `BTN_EAST`, `BTN_TL`, `BTN_TR`, `BTN_START`, `BTN_SELECT`, D-pad buttons, `ABS_HAT0X/Y`, or the left analog axes `ABS_X/Y`. It intentionally ignores keyboard mode and other controllers. If detection fails, run `sudo evtest` (install `evtest` if necessary) to check the device name and events; change `SLIMP3_CONTROLLER` in the env file if the name does not contain `8BitDo`. Check that the selected name uniquely identifies the controller.
 
 ### Optional controller shutdown
 
