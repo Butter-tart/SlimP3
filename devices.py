@@ -5,6 +5,7 @@ import select
 import time
 
 LOG = logging.getLogger(__name__)
+MENU_PARTIAL_REFRESH_LIMIT = 10
 
 
 class Controller:
@@ -118,8 +119,33 @@ class Display:
         self.epd = epd2in13_V4.EPD()
         self.font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 13)
         self.bold = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 16)
-        self.epd.init()
+        self.initialize()
         self.last = None
+        self.partial_ready = False
+        self.partial_refreshes = 0
+
+    def initialize(self):
+        if self.epd.init() != 0:
+            raise RuntimeError("Waveshare V4 display initialization failed")
+
+    def show(self, image, is_menu):
+        buffer = self.epd.getbuffer(image)
+        if is_menu:
+            if self.partial_ready and self.partial_refreshes < MENU_PARTIAL_REFRESH_LIMIT:
+                self.epd.displayPartial(buffer)
+                self.partial_refreshes += 1
+            else:
+                if self.partial_ready:
+                    self.initialize()
+                self.epd.displayPartBaseImage(buffer)
+                self.partial_ready = True
+                self.partial_refreshes = 0
+        else:
+            if self.partial_ready:
+                self.initialize()
+            self.epd.display(buffer)
+            self.partial_ready = False
+            self.partial_refreshes = 0
 
     def draw(self, data):
         if data == self.last:
@@ -156,7 +182,7 @@ class Display:
                 for index, line in enumerate(data["lines"][:3]):
                     draw.text((6, 30 + index * 21), fit(line, self.font, 238), font=self.font, fill=0)
                 draw.text((6, 103), "B: apps", font=self.font, fill=0)
-            self.epd.display(self.epd.getbuffer(image))
+            self.show(image, data["screen"] == "list")
             self.last = data.copy()
             return
         draw.text((6, 2), "SlimP3", font=self.font, fill=255)
@@ -170,7 +196,7 @@ class Display:
         flags = ("SHUF " if data["shuffle"] else "") + ("REPEAT" if data["repeat"] else "")
         draw.line((0, 95, 249, 95), fill=0)
         draw.text((6, 100), "VOL " + volume + "   " + flags, font=self.font, fill=0)
-        self.epd.display(self.epd.getbuffer(image))
+        self.show(image, False)
         self.last = data.copy()
 
     def close(self):

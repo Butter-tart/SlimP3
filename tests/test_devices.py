@@ -2,7 +2,7 @@ import types
 import unittest
 from unittest.mock import Mock, patch
 
-from slimp3.devices import Controller, Display
+from slimp3.devices import Controller, Display, MENU_PARTIAL_REFRESH_LIMIT
 
 
 class ControllerTests(unittest.TestCase):
@@ -88,44 +88,89 @@ class ControllerTests(unittest.TestCase):
 
 
 class DisplayTests(unittest.TestCase):
+    def setUp(self):
+        self.display = Display.__new__(Display)
+        self.display.Image = Mock()
+        self.display.ImageDraw = Mock()
+        self.draw = self.display.ImageDraw.Draw.return_value
+        self.draw.textbbox.return_value = (0, 0, 20, 10)
+        self.display.epd = Mock(height=250, width=122)
+        self.display.epd.init.return_value = 0
+        self.display.font = Mock()
+        self.display.bold = Mock()
+        self.display.last = None
+        self.display.partial_ready = False
+        self.display.partial_refreshes = 0
+
     def test_menu_displays_selected_item_and_does_not_refresh_unchanged_frame(self):
-        display = Display.__new__(Display)
-        display.Image = Mock()
-        display.ImageDraw = Mock()
-        draw = display.ImageDraw.Draw.return_value
-        draw.textbbox.return_value = (0, 0, 20, 10)
-        display.epd = Mock(height=250, width=122)
-        display.font = Mock()
-        display.bold = Mock()
-        display.last = None
         frame = {"screen": "list", "title": "Apps",
                  "items": ("Music", "Clock", "System Status", "Bluetooth Status", "Settings"),
                  "selected": 4}
-        display.draw(frame)
-        self.assertIn("> Settings", [call.args[1] for call in draw.text.call_args_list])
-        display.draw(frame)
-        self.assertEqual(display.epd.display.call_count, 1)
+        self.display.draw(frame)
+        self.assertIn("> Settings", [call.args[1] for call in self.draw.text.call_args_list])
+        self.display.draw(frame)
+        self.display.epd.displayPartBaseImage.assert_called_once()
+        self.display.epd.displayPartial.assert_not_called()
+
+    def test_partial_refreshes_are_based_and_periodically_reset(self):
+        frame = {"screen": "list", "title": "Apps", "items": ("Music", "Clock"), "selected": 0}
+        self.display.draw(frame)
+        self.display.epd.displayPartBaseImage.assert_called_once()
+        self.display.epd.displayPartial.assert_not_called()
+        for index in range(MENU_PARTIAL_REFRESH_LIMIT):
+            frame["selected"] = 1 - frame["selected"]
+            self.display.draw(frame)
+        self.assertEqual(self.display.epd.displayPartial.call_count, MENU_PARTIAL_REFRESH_LIMIT)
+        frame["selected"] = 1 - frame["selected"]
+        self.display.draw(frame)
+        self.assertEqual(self.display.epd.displayPartBaseImage.call_count, 2)
+        self.display.epd.init.assert_called_once()
+        frame["selected"] = 1 - frame["selected"]
+        self.display.draw(frame)
+        self.assertEqual(self.display.epd.displayPartial.call_count, MENU_PARTIAL_REFRESH_LIMIT + 1)
+
+    def test_leaving_menu_restores_full_refresh_and_reentering_sets_base(self):
+        frame = {"screen": "list", "title": "Apps", "items": ("Music", "Clock"), "selected": 0}
+        self.display.draw(frame)
+        frame["selected"] = 1
+        self.display.draw(frame)
+        self.display.draw({"screen": "info", "title": "Clock", "lines": ("12:30",)})
+        self.display.epd.init.assert_called_once()
+        self.display.epd.display.assert_called_once()
+        self.display.draw(frame)
+        self.assertEqual(self.display.epd.displayPartBaseImage.call_count, 2)
+        self.assertEqual(self.display.epd.displayPartial.call_count, 1)
+
+    def test_failed_partial_refresh_does_not_mark_frame_as_shown(self):
+        frame = {"screen": "list", "title": "Apps", "items": ("Music", "Clock"), "selected": 0}
+        self.display.draw(frame)
+        self.display.epd.displayPartial.side_effect = OSError("display failed")
+        frame["selected"] = 1
+        with self.assertRaises(OSError):
+            self.display.draw(frame)
+        self.assertEqual(self.display.last["selected"], 0)
+        self.assertEqual(self.display.partial_refreshes, 0)
+
+    def test_failed_reinitialization_does_not_claim_full_refresh(self):
+        frame = {"screen": "list", "title": "Apps", "items": ("Music",), "selected": 0}
+        self.display.draw(frame)
+        self.display.epd.init.return_value = -1
+        with self.assertRaisesRegex(RuntimeError, "initialization failed"):
+            self.display.draw({"screen": "info", "title": "Clock", "lines": ("12:30",)})
+        self.display.epd.display.assert_not_called()
+        self.assertEqual(self.display.last, frame)
 
     def test_update_indicator_appears_and_clears(self):
-        display = Display.__new__(Display)
-        display.Image = Mock()
-        display.ImageDraw = Mock()
-        draw = display.ImageDraw.Draw.return_value
-        draw.textbbox.return_value = (0, 0, 20, 10)
-        display.epd = Mock(height=250, width=122)
-        display.font = Mock()
-        display.bold = Mock()
-        display.last = None
         data = {
             "state": "play", "title": "Song", "artist": "Artist", "album": "Album",
             "volume": "25", "shuffle": False, "repeat": False, "update_available": True,
         }
-        display.draw(data)
-        self.assertIn("UPDATE", [call.args[1] for call in draw.text.call_args_list])
-        draw.text.reset_mock()
+        self.display.draw(data)
+        self.assertIn("UPDATE", [call.args[1] for call in self.draw.text.call_args_list])
+        self.draw.text.reset_mock()
         data["update_available"] = False
-        display.draw(data)
-        self.assertNotIn("UPDATE", [call.args[1] for call in draw.text.call_args_list])
+        self.display.draw(data)
+        self.assertNotIn("UPDATE", [call.args[1] for call in self.draw.text.call_args_list])
 
 
 if __name__ == "__main__":

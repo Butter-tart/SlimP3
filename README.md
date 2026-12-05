@@ -72,7 +72,7 @@ Press and release **Select** to open the app menu. Use the D-pad up/down to move
 - **Bluetooth Status:** whether SlimP3 sees the controller and the configured headphones. Headphone status is sampled about every 30 seconds; configure the address as described above.
 - **Settings:** toggle shuffle or repeat, or select volume down/up. These are MPD playback settings; a running MPD service is required.
 
-The menu is available even if MPD is disconnected, but playback and the settings actions require MPD. Music continues in the background when switching apps. E-paper refreshes only when visible information changes.
+The menu is available even if MPD is disconnected, but playback and the settings actions require MPD. Music continues in the background when switching apps. E-paper refreshes only when visible information changes. Menu lists use the V4 driver's partial-refresh mode after an initial full refresh; after 10 partial updates and when leaving a list, a full refresh helps reduce ghosting. Other screens continue to use full refreshes.
 
 ### Music controls
 
