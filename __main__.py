@@ -146,6 +146,8 @@ def run():
                         if music.get("state") == "play":
                             companion_state.update_activity()
                             energy = estimate_energy_level(music)
+                            # Add energy level to music data for display
+                            music["energy_level"] = energy
                             companion_state.mood = "energized" if energy > 0.6 else "calm" if energy < 0.4 else "moderate"
                             if menu.screen != "companion":
                                 # Suggest environment based on track

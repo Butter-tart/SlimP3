@@ -7,6 +7,12 @@ import shutil
 import time
 
 from .listening_companion import CompanionState, estimate_energy_level
+from .companion_character import (
+    get_character_pose,
+    get_character_description,
+    render_character_screen,
+    render_mini_character,
+)
 
 LOG = logging.getLogger(__name__)
 APPS = ("Music", "Audiobook", "Companion", "Clock", "System Status", "Bluetooth Status", "Settings")
@@ -125,7 +131,14 @@ class Menu:
 
     def frame(self, music, update_available, controller_connected, headphones):
         if self.screen == "music":
-            return {**music, "screen": "music", "update_available": update_available}
+            # Add VIBE character to music screen
+            frame = {**music, "screen": "music", "update_available": update_available}
+            if self.companion_state:
+                energy = music.get("energy_level", 0.5)
+                current_env = self.companion_state.current_environment
+                frame["vibe_character"] = render_mini_character(energy)
+                frame["vibe_description"] = get_character_description(energy, current_env)
+            return frame
         if self.screen == "menu":
             return {"screen": "list", "title": "Apps", "items": APPS, "selected": self.selected}
         if self.screen == "companion":
@@ -135,15 +148,18 @@ class Menu:
             env_data = self.companion_state.get_environment_data()
             top_tracks = self.companion_state.database.get_top_tracks(days=7, limit=5)
             top_artists = self.companion_state.database.get_top_artists(days=7, limit=5)
+            energy = env_data.get("energy_level", 0.5)
+            current_env = self.companion_state.current_environment
             
             if self.companion_screen == "overview":
-                lines = (
-                    f"{env_data['emoji']} {env_data['title']}",
+                # Show VIBE character with stats
+                pose_lines = get_character_pose(energy, current_env)
+                lines = tuple(pose_lines) + (
                     f"Songs today: {env_data['session_songs']}",
                     f"Mood: {env_data['mood']}",
                     f"Streak: {env_data['listening_streak']} days",
                 )
-                return {"screen": "info", "title": "Companion", "lines": lines}
+                return {"screen": "info", "title": "Meet VIBE", "lines": lines}
             elif self.companion_screen == "top_tracks":
                 if not top_tracks:
                     return {"screen": "info", "title": "Top Tracks", "lines": ("No data yet",)}
