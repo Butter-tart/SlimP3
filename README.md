@@ -11,7 +11,8 @@ A pocket-sized, offline music player for a Raspberry Pi Zero 2 WH, Waveshare 2.1
 - Password-protected Windows/Android network share, with no cloud or account.
 - Optional deliberate shutdown shortcut; see below before enabling.
 - Background Git update checks: the screen shows `UPDATE` when the tracked branch has newer commits; nothing is installed automatically.
-- On-device apps: Music, Clock, System Status, Bluetooth Status, and Settings. Music continues playing while another app is open.
+- On-device apps: Music, Clock, System Status, Bluetooth Status, Updates, and Settings. Music continues playing while another app is open.
+- **Spotify browser:** search and browse Spotify's music library directly on your device (optional, requires Spotify developer account).
 
 ## Hardware and first boot
 
@@ -67,9 +68,13 @@ The guided setup saves your paired and trusted headphones' address for reconnect
 Press and release **Select** to open the app menu. Use the D-pad up/down to move, the south face button to open an app, and the east face button to return to the menu (or from the menu to Music). Choose **Music** to return to the player. Button positions depend on the controller mode; check the Linux event mapping if they differ.
 
 - **Music:** normal playback controls below.
+- **Audiobook:** play audiobooks from `~/Music/Audiobooks`.
+- **Listening Companion:** track your listening history with VIBE, your personal music companion. View stats, top tracks, and listening streaks.
 - **Clock:** local Pi time and date, refreshed when the minute changes. Set the Pi's timezone with `sudo raspi-config`; offline clock accuracy depends on the system clock.
 - **System Status:** uptime, CPU temperature and free space in the Pi user's home filesystem, sampled about every 30 seconds. This is not a battery gauge.
 - **Bluetooth Status:** whether SlimP3 sees the controller and the configured headphones. Headphone status is sampled about every 30 seconds; configure the address as described above.
+- **Spotify** (optional): search and browse Spotify's music library. Requires `spotipy` library and a Spotify developer account. See the [Spotify setup guide](SPOTIFY.md) for configuration.
+- **Updates:** check and install software updates directly from your device.
 - **Settings:** toggle shuffle or repeat, or select volume down/up. These are MPD playback settings; a running MPD service is required.
 
 The menu is available even if MPD is disconnected, but playback and the settings actions require MPD. Music continues in the background when switching apps. E-paper refreshes only when visible information changes. Menu lists use the V4 driver's partial-refresh mode after an initial full refresh; after 10 partial updates and when leaving a list, a full refresh helps reduce ghosting. Other screens continue to use full refreshes.
@@ -104,6 +109,44 @@ Save and exit; `visudo` checks the syntax. Otherwise use `sudo systemctl powerof
 The player watches `~/Music/SlimP3` via periodic MPD scans. Folders are fine; MP3 and other formats supported by your MPD build can be used. Copy complete files before expecting them to appear. Avoid copying over an actively playing file. Newly added tracks are appended to the queue after the next scan (allow up to 90 seconds plus scan time). Deleting files is reflected after the next scan; MPD manages missing queue entries. File transfers and playback are local; no internet is required after setup.
 
 Choose Wi-Fi music sharing during the guided setup, or run `bash ~/SlimP3/setup.sh` to enable it later. On Windows, open `\\PI_ADDRESS\SlimP3` in File Explorer, replacing `PI_ADDRESS` with the Pi's hostname or IP address. On Android, use a file manager with SMB support and connect to the same host and share. Sign in with the Pi username and the Samba password chosen during setup. If hostname discovery fails, find the Pi's address with `hostname -I` and use the IP instead. Do not expose Samba to the internet or use this share on an untrusted network.
+
+## Spotify integration (optional)
+
+SlimP3 can browse and search Spotify's music library directly from your device. This feature is optional and requires setup.
+
+**Quick setup:**
+
+1. Install the Spotify library:
+   ```sh
+   pip install spotipy
+   ```
+
+2. Create a Spotify developer account at https://developer.spotify.com and register an application to get your Client ID and Client Secret.
+
+3. Configure your credentials. Choose one option:
+
+   **Option A: Environment variables**
+   ```sh
+   export SPOTIFY_CLIENT_ID="your_client_id"
+   export SPOTIFY_CLIENT_SECRET="your_client_secret"
+   systemctl --user restart slimp3
+   ```
+
+   **Option B: JSON file**
+   ```sh
+   mkdir -p ~/.config/slimp3
+   cat > ~/.config/slimp3/spotify_creds.json << 'EOF'
+   {
+     "client_id": "your_client_id",
+     "client_secret": "your_client_secret"
+   }
+   EOF
+   systemctl --user restart slimp3
+   ```
+
+4. The Spotify app will appear in your menu. Use UP/DOWN to browse results and PLAY to select a track.
+
+For detailed setup instructions and troubleshooting, see [SPOTIFY.md](SPOTIFY.md).
 
 ## Updates
 
