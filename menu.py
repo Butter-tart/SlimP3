@@ -16,12 +16,12 @@ from .companion_character import (
 from .stats_widget import get_listening_stats_widget, render_stats_mini
 
 LOG = logging.getLogger(__name__)
-APPS = ("Music", "Audiobook", "Companion", "Clock", "System Status", "Bluetooth Status", "Spotify", "Updates", "Settings")
+APPS = ("Music", "Audiobook", "Companion", "Clock", "System Status", "Bluetooth Status", "Updates", "Settings")
 SETTINGS = ("Shuffle", "Repeat", "Volume -", "Volume +")
 
 
 class Menu:
-    def __init__(self, audiobook_player=None, companion_state=None, auto_updater=None, spotify_app=None):
+    def __init__(self, audiobook_player=None, companion_state=None, auto_updater=None):
         self.screen = "music"
         self.selected = 0
         self.setting = 0
@@ -37,8 +37,6 @@ class Menu:
         self.idle_timer = 0
         self.auto_updater = auto_updater
         self.update_screen = "menu"  # menu, checking, available, installing, done, error
-        self.spotify_app = spotify_app
-        self.spotify_screen = "menu"
 
     def handle(self, action):
         if action == "menu":
@@ -79,17 +77,14 @@ class Menu:
                     3: "clock",
                     4: "system",
                     5: "bluetooth",
-                    6: "spotify",
-                    7: "updates",
-                    8: "settings"
+                    6: "updates",
+                    7: "settings"
                 }
                 self.screen = screen_map.get(self.selected, "music")
                 if self.screen == "audiobook":
                     self.audiobook_screen = "library"
                 elif self.screen == "companion":
                     self.companion_screen = "overview"
-                elif self.screen == "spotify":
-                    self.spotify_screen = "menu"
                 elif self.screen == "updates":
                     self.update_screen = "menu"
             return None
@@ -131,10 +126,6 @@ class Menu:
                     if env_keys:
                         env_keys.reverse()
                         self.companion_state.rotate_environment()
-            return None
-        if self.screen == "spotify":
-            if self.spotify_app:
-                self.spotify_app.handle_action(action)
             return None
         if self.screen == "updates":
             if self.update_screen == "menu" and action == "play_pause":
@@ -259,10 +250,6 @@ class Menu:
                 "Controller: " + ("Connected" if controller_connected else "Disconnected"),
                 "Headphones: " + headphones,
             )}
-        if self.screen == "spotify":
-            if self.spotify_app:
-                return self.spotify_app.render_menu_screen()
-            return {"screen": "info", "title": "Spotify", "lines": ("Not configured",)}
         if self.screen == "updates":
             if not self.auto_updater:
                 return {"screen": "info", "title": "Updates", "lines": ("Updates unavailable",)}
