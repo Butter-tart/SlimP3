@@ -16,12 +16,12 @@ from .companion_character import (
 from .stats_widget import get_listening_stats_widget, render_stats_mini
 
 LOG = logging.getLogger(__name__)
-APPS = ("Music", "Audiobook", "Companion", "Clock", "System Status", "Bluetooth Status", "Settings")
+APPS = ("Music", "Audiobook", "Companion", "Clock", "System Status", "Bluetooth Status", "Updates", "Settings")
 SETTINGS = ("Shuffle", "Repeat", "Volume -", "Volume +")
 
 
 class Menu:
-    def __init__(self, audiobook_player=None, companion_state=None):
+    def __init__(self, audiobook_player=None, companion_state=None, auto_updater=None):
         self.screen = "music"
         self.selected = 0
         self.setting = 0
@@ -35,6 +35,8 @@ class Menu:
         self.companion_selected = 0
         self.last_music_snapshot = None
         self.idle_timer = 0
+        self.auto_updater = auto_updater
+        self.update_screen = "menu"  # menu, checking, available, installing, done, error
 
     def handle(self, action):
         if action == "menu":
@@ -75,13 +77,16 @@ class Menu:
                     3: "clock",
                     4: "system",
                     5: "bluetooth",
-                    6: "settings"
+                    6: "updates",
+                    7: "settings"
                 }
                 self.screen = screen_map.get(self.selected, "music")
                 if self.screen == "audiobook":
                     self.audiobook_screen = "library"
                 elif self.screen == "companion":
                     self.companion_screen = "overview"
+                elif self.screen == "updates":
+                    self.update_screen = "menu"
             return None
         if self.screen == "audiobook":
             if self.audiobook_screen == "library":
@@ -121,6 +126,25 @@ class Menu:
                     if env_keys:
                         env_keys.reverse()
                         self.companion_state.rotate_environment()
+            return None
+        if self.screen == "updates":
+            if self.update_screen == "menu" and action == "play_pause":
+                        # Trigger update installation
+                        if self.auto_updater and self.auto_updater.available():
+                            self.update_screen = "installing"
+                            # Install in background thread
+                            def install_bg():
+                                try:
+                                    from .auto_updater import install_update
+                                    status = install_update(restart_service=True)
+                                    self.update_screen = "done" if status["success"] else "error"
+                                except Exception as e:
+                                    LOG.error("Install error: %s", e)
+                                    self.update_screen = "error"
+                    
+                            import threading
+                            t = threading.Thread(target=install_bg, daemon=True)
+                            t.start()
             return None
         if self.screen == "settings":
             if action in ("volume_up", "volume_down"):
@@ -226,6 +250,50 @@ class Menu:
                 "Controller: " + ("Connected" if controller_connected else "Disconnected"),
                 "Headphones: " + headphones,
             )}
+        if self.screen == "updates":
+            if not self.auto_updater:
+                return {"screen": "info", "title": "Updates", "lines": ("Updates unavailable",)}
+            
+            if self.update_screen == "menu":
+                status = self.auto_updater.get_status()
+                if status["update_available"]:
+                    lines = (
+                        "[UPDATE AVAILABLE]",
+                        "",
+                        "Press PLAY to install",
+                        "Press BACK to cancel",
+                    )
+                else:
+                    lines = (
+                        "No updates available",
+                        "",
+                        "Last check: just now",
+                        "Press BACK to menu",
+                    )
+                return {"screen": "info", "title": "Updates", "lines": lines}
+            elif self.update_screen == "installing":
+                return {"screen": "info", "title": "Installing Update", "lines": (
+                    "Installing...",
+                    "",
+                    "Please wait",
+                    "Music continues playing",
+                )}
+            elif self.update_screen == "done":
+                return {"screen": "info", "title": "Update Complete", "lines": (
+                    "Update installed!",
+                    "",
+                    "Service restarting...",
+                    "Press any key to continue",
+                )}
+            elif self.update_screen == "error":
+                status = self.auto_updater.get_status()
+                msg = status.get("last_status", {}).get("message", "Unknown error")
+                return {"screen": "info", "title": "Update Failed", "lines": (
+                    msg[:20],
+                    "",
+                    "Press BACK to retry",
+                )}
+        
         settings = (
             "Shuffle: " + ("On" if music.get("shuffle") else "Off") if music.get("state") != "unavailable" else "Shuffle: unavailable",
             "Repeat: " + ("On" if music.get("repeat") else "Off") if music.get("state") != "unavailable" else "Repeat: unavailable",

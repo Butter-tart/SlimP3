@@ -16,6 +16,7 @@ from .menu import Menu
 from .mpd import MPDClient, MPDError, fields
 from .player import initialize_volume, perform, snapshot, sync_library
 from .updates import UpdateChecker
+from .auto_updater import AutoUpdater
 
 LOG = logging.getLogger("slimp3")
 
@@ -73,8 +74,13 @@ def run():
     headphones = HeadphoneStatus("Checking" if address else "Not configured")
     if address:
         threading.Thread(target=reconnect_audio, args=(address, headphones), daemon=True).start()
+    
+    # Initialize update checker and auto-updater
     updates = UpdateChecker()
     threading.Thread(target=updates.run, daemon=True, name="update-check").start()
+    
+    auto_updater = AutoUpdater(auto_install=False, check_interval=6*60*60)
+    threading.Thread(target=auto_updater.run, daemon=True, name="auto-updater").start()
     
     # Initialize listening companion
     listen_database = ListenDatabase()
@@ -84,7 +90,7 @@ def run():
     client = MPDClient()
     audiobook_library = AudiobookLibrary()
     audiobook_player = AudiobookPlayer(audiobook_library, client)
-    menu = Menu(audiobook_player, companion_state)
+    menu = Menu(audiobook_player, companion_state, auto_updater)
     connected = False
     scan_pending = False
     last_scan = 0
