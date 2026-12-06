@@ -17,6 +17,7 @@ from .mpd import MPDClient, MPDError, fields
 from .player import initialize_volume, perform, snapshot, sync_library
 from .updates import UpdateChecker
 from .auto_updater import AutoUpdater
+from .song_library import SongLibrary
 
 LOG = logging.getLogger("slimp3")
 
@@ -90,7 +91,8 @@ def run():
     client = MPDClient()
     audiobook_library = AudiobookLibrary()
     audiobook_player = AudiobookPlayer(audiobook_library, client)
-    menu = Menu(audiobook_player, companion_state, auto_updater)
+    song_library = None  # Will be initialized after client connects
+    menu = Menu(audiobook_player, companion_state, auto_updater, song_library)
     connected = False
     scan_pending = False
     last_scan = 0
@@ -107,6 +109,9 @@ def run():
                     connected = True
                     last_scan = 0
                     scan_pending = False
+                    # Initialize song library after connection
+                    song_library = SongLibrary(client)
+                    menu.song_library = song_library
                     LOG.info("Connected to MPD")
                 if connected and not scan_pending and (last_scan == 0 or now - last_scan >= 90):
                     client.command("update")

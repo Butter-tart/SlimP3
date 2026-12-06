@@ -14,14 +14,15 @@ from .companion_character import (
     render_mini_character,
 )
 from .stats_widget import get_listening_stats_widget, render_stats_mini
+from .song_library import SongLibrary
 
 LOG = logging.getLogger(__name__)
-APPS = ("Music", "Audiobook", "Companion", "Clock", "System Status", "Bluetooth Status", "Updates", "Settings")
+APPS = ("Music", "Library", "Audiobook", "Companion", "Clock", "System Status", "Bluetooth Status", "Updates", "Settings")
 SETTINGS = ("Shuffle", "Repeat", "Volume -", "Volume +")
 
 
 class Menu:
-    def __init__(self, audiobook_player=None, companion_state=None, auto_updater=None):
+    def __init__(self, audiobook_player=None, companion_state=None, auto_updater=None, song_library=None):
         self.screen = "music"
         self.selected = 0
         self.setting = 0
@@ -37,6 +38,8 @@ class Menu:
         self.idle_timer = 0
         self.auto_updater = auto_updater
         self.update_screen = "menu"  # menu, checking, available, installing, done, error
+        self.song_library = song_library
+        self.library_selected = 0
 
     def handle(self, action):
         if action == "menu":
@@ -72,13 +75,14 @@ class Menu:
                 # Map selected index to screen
                 screen_map = {
                     0: "music",
-                    1: "audiobook",
-                    2: "companion",
-                    3: "clock",
-                    4: "system",
-                    5: "bluetooth",
-                    6: "updates",
-                    7: "settings"
+                    1: "library",
+                    2: "audiobook",
+                    3: "companion",
+                    4: "clock",
+                    5: "system",
+                    6: "bluetooth",
+                    7: "updates",
+                    8: "settings"
                 }
                 self.screen = screen_map.get(self.selected, "music")
                 if self.screen == "audiobook":
@@ -87,6 +91,20 @@ class Menu:
                     self.companion_screen = "overview"
                 elif self.screen == "updates":
                     self.update_screen = "menu"
+                elif self.screen == "library":
+                    self.library_selected = 0
+                    if self.song_library:
+                        self.song_library.refresh()
+            return None
+        if self.screen == "library":
+            if action in ("volume_up", "volume_down"):
+                delta = -1 if action == "volume_up" else 1
+                songs = self.song_library.songs if self.song_library else []
+                self.library_selected = (self.library_selected + delta) % len(songs) if songs else 0
+            elif action == "play_pause":
+                if self.song_library and self.song_library.songs:
+                    song = self.song_library.songs[self.library_selected]
+                    return ("play_song", song["file"])
             return None
         if self.screen == "audiobook":
             if self.audiobook_screen == "library":
@@ -172,6 +190,16 @@ class Menu:
             return frame
         if self.screen == "menu":
             return {"screen": "list", "title": "Apps", "items": APPS, "selected": self.selected}
+        if self.screen == "library":
+            if not self.song_library or not self.song_library.songs:
+                return {"screen": "info", "title": "Library", "lines": (
+                    "No songs found",
+                    "",
+                    "Add songs to",
+                    "~/Music/SlimP3"
+                )}
+            song_titles = [self.song_library.get_display_title(s) for s in self.song_library.songs]
+            return {"screen": "list", "title": "Library", "items": song_titles, "selected": self.library_selected}
         if self.screen == "companion":
             if not self.companion_state:
                 return {"screen": "info", "title": "Companion", "lines": ("Companion unavailable",)}

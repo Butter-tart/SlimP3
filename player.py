@@ -48,6 +48,28 @@ def perform(client, action):
         client.command("random", 0 if status.get("random") == "1" else 1)
     elif action == "repeat":
         client.command("repeat", 0 if status.get("repeat") == "1" else 1)
+    elif isinstance(action, tuple) and action[0] == "play_song":
+        # Play a specific song from the library
+        song_path = action[1]
+        # Find the song in the queue by its path
+        playlist = client.command("playlistinfo")
+        song_id = None
+        for entry in playlist:
+            if entry.startswith("file:"):
+                file_path = entry[5:].strip()
+                if file_path == song_path:
+                    # Found it, now get its ID
+                    for line in playlist:
+                        if line.startswith("Id:"):
+                            song_id = line[3:].strip()
+                            break
+                    break
+        
+        if song_id is not None:
+            # Play the song by ID
+            client.command("playid", song_id)
+        else:
+            raise ValueError(f"Song not found in queue: {song_path}")
     else:
         raise ValueError("Unknown action: " + action)
 

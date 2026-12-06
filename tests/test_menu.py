@@ -15,12 +15,27 @@ class MenuTests(unittest.TestCase):
         audiobook_player.library.audiobooks = []
         menu = Menu(audiobook_player)
         self.assertIsNone(menu.handle("menu"))
+        # At Music (0), go down once to Library (1)
         self.assertIsNone(menu.handle("volume_down"))
+        self.assertEqual(menu.selected, 1)
+        # Open Library
         self.assertIsNone(menu.handle("play_pause"))
-        self.assertEqual(menu.screen, "audiobook")
+        self.assertEqual(menu.screen, "library")
+        # Back to menu
         self.assertIsNone(menu.handle("back"))
         self.assertEqual(menu.screen, "menu")
+        # Go down once more to Audiobook (2)
         menu.handle("volume_down")
+        self.assertEqual(menu.selected, 2)
+        menu.handle("play_pause")
+        self.assertEqual(menu.screen, "audiobook")
+        self.assertIsNone(menu.handle("back"))
+        # Back to menu, selected is still 2
+        self.assertEqual(menu.screen, "menu")
+        # Go down twice more to Clock (4)
+        menu.handle("volume_down")
+        menu.handle("volume_down")
+        self.assertEqual(menu.selected, 4)
         menu.handle("play_pause")
         self.assertEqual(menu.screen, "clock")
         self.assertEqual(menu.frame(self.music, False, True, "Connected")["title"], "Clock")
@@ -36,7 +51,8 @@ class MenuTests(unittest.TestCase):
         menu = Menu(audiobook_player)
         menu.handle("menu")
         menu.handle("volume_up")
-        self.assertEqual(menu.selected, 5)
+        # We're at index 0 (Music), going up wraps to index 8 (Settings)
+        self.assertEqual(menu.selected, 8)
         menu.handle("play_pause")
         self.assertEqual(menu.screen, "settings")
         self.assertEqual(menu.handle("play_pause"), "shuffle")
@@ -75,9 +91,17 @@ class MenuTests(unittest.TestCase):
         menu.handle("menu")
         self.assertEqual(menu.screen, "menu")
         
-        # Verify Clock app is accessible (index 2: Music, Audiobook, Clock)
+        # Navigate to Library (1 down from Music)
         menu.handle("volume_down")
-        menu.handle("volume_down")
+        menu.handle("play_pause")
+        self.assertEqual(menu.screen, "library")
+        
+        # Back to menu and navigate to Clock 
+        # At Library(1), need 3 more downs to reach Clock(4): 1→2→3→4
+        menu.handle("back")
+        for _ in range(3):
+            menu.handle("volume_down")
+        self.assertEqual(menu.selected, 4)
         menu.handle("play_pause")
         self.assertEqual(menu.screen, "clock")
         
