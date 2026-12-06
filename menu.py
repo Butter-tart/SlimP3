@@ -13,6 +13,7 @@ from .companion_character import (
     render_character_screen,
     render_mini_character,
 )
+from .stats_widget import get_listening_stats_widget, render_stats_mini
 
 LOG = logging.getLogger(__name__)
 APPS = ("Music", "Audiobook", "Companion", "Clock", "System Status", "Bluetooth Status", "Settings")
@@ -138,6 +139,12 @@ class Menu:
                 current_env = self.companion_state.current_environment
                 frame["vibe_character"] = render_mini_character(energy)
                 frame["vibe_description"] = get_character_description(energy, current_env)
+                
+                # Add listening stats widget
+                stats = get_listening_stats_widget(self.companion_state)
+                if stats:
+                    frame["stats_widget"] = stats
+                    frame["stats_line"] = render_stats_mini(stats)
             return frame
         if self.screen == "menu":
             return {"screen": "list", "title": "Apps", "items": APPS, "selected": self.selected}
