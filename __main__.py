@@ -9,6 +9,9 @@ import time
 
 from .audiobook import AudiobookLibrary, AudiobookPlayer
 from .devices import ConsoleDisplay, Controller, Display
+from .listening_companion import (
+    CompanionState, CompanionTracker, ListenDatabase, estimate_energy_level
+)
 from .menu import Menu
 from .mpd import MPDClient, MPDError, fields
 from .player import initialize_volume, perform, snapshot, sync_library
@@ -73,10 +76,15 @@ def run():
     updates = UpdateChecker()
     threading.Thread(target=updates.run, daemon=True, name="update-check").start()
     
+    # Initialize listening companion
+    listen_database = ListenDatabase()
+    companion_state = CompanionState(listen_database)
+    companion_tracker = CompanionTracker(listen_database)
+    
     client = MPDClient()
     audiobook_library = AudiobookLibrary()
     audiobook_player = AudiobookPlayer(audiobook_library, client)
-    menu = Menu(audiobook_player)
+    menu = Menu(audiobook_player, companion_state)
     connected = False
     scan_pending = False
     last_scan = 0
@@ -133,6 +141,18 @@ def run():
                 if connected:
                     try:
                         music = snapshot(client)
+                        # Track listens and update companion
+                        companion_tracker.update(music)
+                        if music.get("state") == "play":
+                            companion_state.update_activity()
+                            energy = estimate_energy_level(music)
+                            companion_state.mood = "energized" if energy > 0.6 else "calm" if energy < 0.4 else "moderate"
+                            if menu.screen != "companion":
+                                # Suggest environment based on track
+                                suggested_env = companion_state.suggest_environment_for_track(music)
+                                if suggested_env != companion_state.current_environment:
+                                    companion_state.current_environment = suggested_env
+                                    companion_state.database.set_companion_state("current_environment", suggested_env)
                     except (OSError, ConnectionError, MPDError, ValueError) as exc:
                         LOG.error("Cannot read MPD status: %s", exc)
                         client.close()

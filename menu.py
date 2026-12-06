@@ -6,13 +6,15 @@ from pathlib import Path
 import shutil
 import time
 
+from .listening_companion import CompanionState, estimate_energy_level
+
 LOG = logging.getLogger(__name__)
-APPS = ("Music", "Audiobook", "Clock", "System Status", "Bluetooth Status", "Settings")
+APPS = ("Music", "Audiobook", "Companion", "Clock", "System Status", "Bluetooth Status", "Settings")
 SETTINGS = ("Shuffle", "Repeat", "Volume -", "Volume +")
 
 
 class Menu:
-    def __init__(self, audiobook_player=None):
+    def __init__(self, audiobook_player=None, companion_state=None):
         self.screen = "music"
         self.selected = 0
         self.setting = 0
@@ -21,6 +23,11 @@ class Menu:
         self.audiobook_player = audiobook_player
         self.audiobook_selected = 0
         self.audiobook_screen = "library"
+        self.companion_state = companion_state
+        self.companion_screen = "overview"
+        self.companion_selected = 0
+        self.last_music_snapshot = None
+        self.idle_timer = 0
 
     def handle(self, action):
         if action == "menu":
@@ -34,19 +41,40 @@ class Menu:
                     self.audiobook_screen = "library"
                 else:
                     self.screen = "menu"
+            elif self.screen == "companion":
+                self.screen = "menu"
             elif self.screen != "music":
                 self.screen = "menu"
             return None
         if self.screen == "music":
+            if self.companion_state:
+                self.idle_timer += 0.2  # Accumulate time
+                if self.idle_timer >= 300:  # 5 minutes idle
+                    if self.companion_state.should_enter_companion_mode(idle_seconds=0):
+                        self.screen = "companion"
+                        self.companion_state.update_activity()
+                        self.idle_timer = 0
             return action
         if self.screen == "menu":
             if action in ("volume_up", "volume_down"):
                 delta = -1 if action == "volume_up" else 1
                 self.selected = (self.selected + delta) % len(APPS)
             elif action == "play_pause":
-                self.screen = ("music", "audiobook", "clock", "system", "bluetooth", "settings")[self.selected]
+                # Map selected index to screen
+                screen_map = {
+                    0: "music",
+                    1: "audiobook",
+                    2: "companion",
+                    3: "clock",
+                    4: "system",
+                    5: "bluetooth",
+                    6: "settings"
+                }
+                self.screen = screen_map.get(self.selected, "music")
                 if self.screen == "audiobook":
                     self.audiobook_screen = "library"
+                elif self.screen == "companion":
+                    self.companion_screen = "overview"
             return None
         if self.screen == "audiobook":
             if self.audiobook_screen == "library":
@@ -70,6 +98,23 @@ class Menu:
                 elif action == "volume_down":
                     return "volume_down"
             return None
+        if self.screen == "companion":
+            if self.companion_state:
+                self.companion_state.update_activity()
+                if action in ("volume_up", "volume_down"):
+                    delta = -1 if action == "volume_up" else 1
+                    screens = ["overview", "top_tracks", "top_artists", "environment"]
+                    self.companion_selected = (self.companion_selected + delta) % len(screens)
+                    self.companion_screen = screens[self.companion_selected]
+                elif action == "next":
+                    self.companion_state.rotate_environment()
+                elif action == "previous":
+                    # Rotate backwards
+                    env_keys = list(self.companion_state.database.get_companion_state("environments", "{}") or {})
+                    if env_keys:
+                        env_keys.reverse()
+                        self.companion_state.rotate_environment()
+            return None
         if self.screen == "settings":
             if action in ("volume_up", "volume_down"):
                 delta = -1 if action == "volume_up" else 1
@@ -83,6 +128,42 @@ class Menu:
             return {**music, "screen": "music", "update_available": update_available}
         if self.screen == "menu":
             return {"screen": "list", "title": "Apps", "items": APPS, "selected": self.selected}
+        if self.screen == "companion":
+            if not self.companion_state:
+                return {"screen": "info", "title": "Companion", "lines": ("Companion unavailable",)}
+            
+            env_data = self.companion_state.get_environment_data()
+            top_tracks = self.companion_state.database.get_top_tracks(days=7, limit=5)
+            top_artists = self.companion_state.database.get_top_artists(days=7, limit=5)
+            
+            if self.companion_screen == "overview":
+                lines = (
+                    f"{env_data['emoji']} {env_data['title']}",
+                    f"Songs today: {env_data['session_songs']}",
+                    f"Mood: {env_data['mood']}",
+                    f"Streak: {env_data['listening_streak']} days",
+                )
+                return {"screen": "info", "title": "Companion", "lines": lines}
+            elif self.companion_screen == "top_tracks":
+                if not top_tracks:
+                    return {"screen": "info", "title": "Top Tracks", "lines": ("No data yet",)}
+                track_names = [f"{t['artist'][:10]} - {t['title'][:15]}" for t in top_tracks[:3]]
+                return {"screen": "list", "title": "Top Tracks", "items": track_names, "selected": 0}
+            elif self.companion_screen == "top_artists":
+                if not top_artists:
+                    return {"screen": "info", "title": "Top Artists", "lines": ("No data yet",)}
+                artist_names = [f"{a['artist'][:20]}" for a in top_artists[:3]]
+                return {"screen": "list", "title": "Top Artists", "items": artist_names, "selected": 0}
+            elif self.companion_screen == "environment":
+                lines = (
+                    env_data['emoji'],
+                    env_data['title'],
+                    env_data['description'],
+                    "Press LEFT/RIGHT to rotate",
+                )
+                return {"screen": "info", "title": "Environment", "lines": lines}
+            
+            return {"screen": "info", "title": "Companion", "lines": ("Unknown screen",)}
         if self.screen == "audiobook":
             if self.audiobook_screen == "library":
                 audiobooks = self.audiobook_player.library.audiobooks
