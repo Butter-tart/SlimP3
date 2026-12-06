@@ -6,6 +6,7 @@ import time
 
 LOG = logging.getLogger(__name__)
 MENU_PARTIAL_REFRESH_LIMIT = 10
+MUSIC_PARTIAL_REFRESH_LIMIT = 20
 
 
 class Controller:
@@ -123,15 +124,26 @@ class Display:
         self.last = None
         self.partial_ready = False
         self.partial_refreshes = 0
+        self.last_volume = None
 
     def initialize(self):
         if self.epd.init() != 0:
             raise RuntimeError("Waveshare V4 display initialization failed")
 
-    def show(self, image, is_menu):
+    def show(self, image, is_menu, is_music=False):
         buffer = self.epd.getbuffer(image)
         if is_menu:
             if self.partial_ready and self.partial_refreshes < MENU_PARTIAL_REFRESH_LIMIT:
+                self.epd.displayPartial(buffer)
+                self.partial_refreshes += 1
+            else:
+                if self.partial_ready:
+                    self.initialize()
+                self.epd.displayPartBaseImage(buffer)
+                self.partial_ready = True
+                self.partial_refreshes = 0
+        elif is_music:
+            if self.partial_ready and self.partial_refreshes < MUSIC_PARTIAL_REFRESH_LIMIT:
                 self.epd.displayPartial(buffer)
                 self.partial_refreshes += 1
             else:
@@ -162,7 +174,9 @@ class Display:
             return text + "..."
 
         draw.rectangle((0, 0, 249, 21), fill=0)
-        if data.get("screen", "music") != "music":
+        is_music_screen = data.get("screen", "music") == "music"
+        
+        if not is_music_screen:
             draw.text((6, 2), fit(data["title"], self.font, 238), font=self.font, fill=255)
             if data["screen"] == "list":
                 selected = data["selected"]
@@ -182,9 +196,11 @@ class Display:
                 for index, line in enumerate(data["lines"][:3]):
                     draw.text((6, 30 + index * 21), fit(line, self.font, 238), font=self.font, fill=0)
                 draw.text((6, 103), "B: apps", font=self.font, fill=0)
-            self.show(image, data["screen"] == "list")
+            self.show(image, data["screen"] == "list", False)
             self.last = data.copy()
+            self.last_volume = None
             return
+        
         draw.text((6, 2), "SlimP3", font=self.font, fill=255)
         if data.get("update_available"):
             draw.text((80, 2), "UPDATE", font=self.font, fill=255)
@@ -196,8 +212,12 @@ class Display:
         flags = ("SHUF " if data["shuffle"] else "") + ("REPEAT" if data["repeat"] else "")
         draw.line((0, 95, 249, 95), fill=0)
         draw.text((6, 100), "VOL " + volume + "   " + flags, font=self.font, fill=0)
-        self.show(image, False)
+        
+        # Use partial refresh for music screen to speed up volume changes
+        is_music = True
+        self.show(image, False, is_music)
         self.last = data.copy()
+        self.last_volume = volume
 
     def close(self):
         self.epd.sleep()
