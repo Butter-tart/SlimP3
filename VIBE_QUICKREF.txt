@@ -1,0 +1,71 @@
+# VIBE QUICK REFERENCE CARD
+
+## VIBE Character States
+
+### Energy Levels
+```
+CHILL        MODERATE      ENERGETIC      INTENSE
+<-^->        <-^->         <-^->          <-^->
+*o*          *O*           *O*            <O>
+~~~          ~~~           ~ ~ ~          ~~ ~~
+```
+
+## Environments
+```
+[R] Record Shop     [C] Downtown       [L] By Lake        [N] Night Drive    [S] Studio
+Vinyl discovery     City energy        Peaceful vibes     Late night dreams  Music creation
+```
+
+## On Your SlimP3
+
+### Music Screen
+Shows VIBE mini indicator while playing
+```
+[*] <-^->  grooving
+```
+
+### Companion Screen (Press Select → Companion)
+Shows full VIBE character with stats
+```
+Meet VIBE
+  [R]   <-^->
+    *O*
+    ~~~
+Songs today: 15
+Mood: energized
+Streak: 7 days
+```
+
+## Navigation
+- **UP/DOWN (Vol buttons)**: Scroll through screens
+- **LEFT/RIGHT (Next/Prev)**: Change environments
+- **PLAY**: Select option
+
+## What VIBE Reacts To
+✓ Music energy level (chill → intense)
+✓ Current environment (Record Shop → Studio)
+✓ Your listening stats (songs today, streak)
+✓ Listening habits (how much you listen)
+
+## Docs
+- **VIBE_CHARACTER.md**: Full character guide
+- **VIBE_IMPLEMENTATION.md**: Technical details
+- **COMPANION.md**: Overall Listening Companion guide
+
+## Update from PC
+```bash
+git push origin main
+# Then on Pi:
+# git pull --ff-only && systemctl --user restart slimp3
+```
+
+## Energy Detection
+Automatic based on song title/artist:
+- Chill keywords: lofi, ambient, sleep, relax
+- Energetic keywords: pop, dance, funk, upbeat  
+- Intense keywords: rock, metal, punk, hard
+
+Default: moderate energy (0.5)
+
+---
+Your personal listening companion is alive and reactive!
