@@ -17,6 +17,8 @@ from .mpd import MPDClient, MPDError, fields
 from .player import initialize_volume, perform, snapshot, sync_library
 from .updates import UpdateChecker
 from .auto_updater import AutoUpdater
+from .spotify_source import SpotifySource
+from .spotify_app import SpotifyApp
 
 LOG = logging.getLogger("slimp3")
 
@@ -90,7 +92,12 @@ def run():
     client = MPDClient()
     audiobook_library = AudiobookLibrary()
     audiobook_player = AudiobookPlayer(audiobook_library, client)
-    menu = Menu(audiobook_player, companion_state, auto_updater)
+    
+    # Initialize Spotify integration
+    spotify_source = SpotifySource()
+    spotify_app = SpotifyApp(spotify_source)
+    
+    menu = Menu(audiobook_player, companion_state, auto_updater, spotify_app)
     connected = False
     scan_pending = False
     last_scan = 0
